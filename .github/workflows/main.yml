@@ -1,0 +1,96 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "**" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Install Capacitor packages
+        run: npm install
+
+      - name: Ensure www folder exists
+        run: |
+          mkdir -p www
+          if [ -f index.html ]; then
+            cp index.html www/index.html
+          fi
+
+      - name: Init Capacitor config if missing
+        run: |
+          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
+            npx cap init "Mérőhelyi Adatlap" "hu.acsjanos.merohelyadatlap" --web-dir=www
+          fi
+
+      - name: Add Android platform if missing
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Ensure Internet permission
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ] && ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
+            sed -i '/<application/i \    <uses-permission android:name="android.permission.INTERNET" />' "$MANIFEST"
+          fi
+
+      - name: Copy web assets to Android
+        run: npx cap copy android
+
+      - name: Generate app icons from logo.jpg
+        run: |
+          set -e
+          if ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y imagemagick
+          fi
+          if [ -f logo.jpg ]; then
+            RES_ROOT="android/app/src/main/res"
+            rm -rf "$RES_ROOT/mipmap-anydpi-v26"
+            generate_size() {
+              local folder="$1"
+              local px="$2"
+              local dir="$RES_ROOT/$folder"
+              mkdir -p "$dir"
+              convert "logo.jpg" -resize "${px}x${px}!" -strip "PNG:$dir/ic_launcher.png"
+              cp "$dir/ic_launcher.png" "$dir/ic_launcher_round.png"
+            }
+            generate_size "mipmap-mdpi" 48
+            generate_size "mipmap-hdpi" 72
+            generate_size "mipmap-xhdpi" 96
+            generate_size "mipmap-xxhdpi" 144
+            generate_size "mipmap-xxxhdpi" 192
+          fi
+
+      - name: Set Android app name
+        run: |
+          STRINGS="android/app/src/main/res/values/strings.xml"
+          if [ -f "$STRINGS" ]; then
+            sed -i 's|<string name="app_name">.*</string>|<string name="app_name">Mérőhelyi Adatlap</string>|g' "$STRINGS"
+          fi
+
+      - name: Build Debug APK
+        run: cd android && ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: merohely-adatlap-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
