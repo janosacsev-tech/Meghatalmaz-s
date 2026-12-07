@@ -1,0 +1,2 @@
+# Meghatalmaz-s
+Meghatalmazás
