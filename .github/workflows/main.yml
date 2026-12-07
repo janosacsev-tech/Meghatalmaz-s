@@ -24,7 +24,13 @@ jobs:
           java-version: "21"
 
       - name: Install Capacitor packages
-        run: npm install
+        run: |
+          if [ ! -f package.json ]; then
+            npm init -y
+            npm install @capacitor/core @capacitor/cli @capacitor/android
+          else
+            npm install
+          fi
 
       - name: Ensure www folder exists
         run: |
